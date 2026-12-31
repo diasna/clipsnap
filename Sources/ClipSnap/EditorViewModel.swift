@@ -36,6 +36,14 @@ final class CanvasInteractionState: ObservableObject {
     var lastTappedID: UUID?
 }
 
+enum ToolbarPopover: Equatable {
+    case shapes
+    case thickness
+    case borderColor
+    case fill
+    case textStyle
+}
+
 @MainActor
 final class EditorViewModel: ObservableObject {
     @Published private(set) var baseImage: CGImage?
@@ -50,8 +58,10 @@ final class EditorViewModel: ObservableObject {
     @Published var inlineTextFocusRequestID: UUID = UUID()
     @Published var boxLabelFocusRequestID: UUID = UUID()
 
-    // Tool settings — defaults to vivid Red Box ready to draw immediately.
-    @Published var activeTool: EditorTool = .box
+    // Active Preview-style toolbar popover (at most one open at a time)
+    @Published var activePopover: ToolbarPopover?
+
+    // Styling defaults — vivid Red Box & matching crisp Text
     @Published var strokeColor: AnnotationColor = .red
     @Published var lineWidth: Double = 4.0
     @Published var roundedCorners: Bool = false
@@ -114,8 +124,59 @@ final class EditorViewModel: ObservableObject {
         return textAnnotations.first(where: { $0.id == id })
     }
 
-    var isShowingTextStyleControls: Bool {
-        activeTool == .text || selectedTextID != nil
+    var isFillActiveForCurrentSelection: Bool {
+        if selectedTextID != nil {
+            return textHasBackground
+        }
+        return tintFill
+    }
+
+    func togglePopover(_ popover: ToolbarPopover) {
+        if activePopover == popover {
+            activePopover = nil
+        } else {
+            activePopover = popover
+        }
+    }
+
+    /// Inserts a ready-to-move red box in the center of the screenshot (Preview-style action).
+    func insertCenteredBox(rounded: Bool? = nil) {
+        if let rounded {
+            roundedCorners = rounded
+        }
+        activePopover = nil
+        let size = imagePixelSize
+        guard size.width > 0, size.height > 0 else { return }
+        let boxW = min(max(120, size.width * 0.28), size.width * 0.7)
+        let boxH = min(max(80, size.height * 0.22), size.height * 0.7)
+        let offset = CGFloat(annotations.count % 5) * 18.0
+        let originX = min(max(12, (size.width - boxW) / 2 + offset), max(12, size.width - boxW - 12))
+        let originY = min(max(12, (size.height - boxH) / 2 + offset), max(12, size.height - boxH - 12))
+        let rect = CGRect(x: originX, y: originY, width: boxW, height: boxH)
+        addBox(makeNewBox(rect: rect))
+    }
+
+    /// Inserts an inline-editable text box — placed right on top of the selected box if one is selected,
+    /// or centered on the screenshot if standalone.
+    func insertNewTextSmart() {
+        activePopover = nil
+        let size = imagePixelSize
+        guard size.width > 0, size.height > 0 else { return }
+
+        if let box = selectedAnnotation {
+            let point = CGPoint(
+                x: box.rect.minX + 10,
+                y: box.rect.minY + 10
+            )
+            beginNewText(at: point)
+        } else {
+            let offset = CGFloat(textAnnotations.count % 5) * 24.0
+            let point = CGPoint(
+                x: max(20, size.width * 0.42 + offset),
+                y: max(20, size.height * 0.45 + offset)
+            )
+            beginNewText(at: point)
+        }
     }
 
     func releaseImageMemory() {
@@ -163,6 +224,7 @@ final class EditorViewModel: ObservableObject {
     func beginEditingBoxLabel(id: UUID) {
         selectBox(id: id)
         boxLabelStartSnapshot = currentSnapshot
+        activePopover = .textStyle
         boxLabelFocusRequestID = UUID()
     }
 
@@ -361,8 +423,8 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    func toggleRoundedCorners() {
-        roundedCorners.toggle()
+    func setRoundedCorners(_ enabled: Bool) {
+        roundedCorners = enabled
         if let id = selectedAnnotationID,
            let idx = annotations.firstIndex(where: { $0.id == id }) {
             history.recordSnapshot(currentSnapshot)
@@ -370,8 +432,8 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    func toggleTintFill() {
-        tintFill.toggle()
+    func setTintFill(_ enabled: Bool) {
+        tintFill = enabled
         if let id = selectedAnnotationID,
            let idx = annotations.firstIndex(where: { $0.id == id }) {
             history.recordSnapshot(currentSnapshot)
@@ -379,13 +441,25 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    func toggleTextBackground() {
-        textHasBackground.toggle()
+    func setTextBackground(_ enabled: Bool) {
+        textHasBackground = enabled
         if let id = selectedTextID,
            let idx = textAnnotations.firstIndex(where: { $0.id == id }) {
             history.recordSnapshot(currentSnapshot)
             textAnnotations[idx].hasBackground = textHasBackground
         }
+    }
+
+    func toggleRoundedCorners() {
+        setRoundedCorners(!roundedCorners)
+    }
+
+    func toggleTintFill() {
+        setTintFill(!tintFill)
+    }
+
+    func toggleTextBackground() {
+        setTextBackground(!textHasBackground)
     }
 
     func deleteSelected() {

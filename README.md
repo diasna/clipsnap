@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/diasna/clipsnap/main/scripts/instal
 ```
 
 ### Option 3: Download `.app` from GitHub Releases
-1. Download `ClipSnap-v1.1.0-macos-arm64.zip` from the [Releases](https://github.com/diasna/clipsnap/releases/latest) page.
+1. Download `ClipSnap-v1.2.0-macos-arm64.zip` from the [Releases](https://github.com/diasna/clipsnap/releases/latest) page.
 2. Unzip and move **`ClipSnap.app`** to `/Applications`.
 3. Because ClipSnap is ad-hoc signed (not notarized with a paid Apple Developer ID), remove the macOS download quarantine attribute once before opening:
    ```bash
@@ -91,14 +91,17 @@ open -a ClipSnap
 | **`⌘⌫`** | Delete selected item |
 | **`Esc`** | Close popup and restore previous app |
 
-### Inside Red-Box Screenshot Editor
-| Shortcut | Action |
+### Inside Markup Screenshot Editor (Apple Preview Style — No Mode Tabs)
+| Shortcut / Action | Description |
 |---|---|
-| **`R`** (or `⌘1`) | Red Box tool (default) — double-click a box to attach a label directly onto it |
-| **`T`** (or `⌘2`) | Text tool — click anywhere (standalone or on a box) to type inline text |
-| **`V`** (or `⌘3`) | Select / Move / Resize tool — drag boxes or text, double-click to edit |
+| **Drag empty canvas** | Draw a new red box directly |
+| **Drag any box border or text** | Select and move it immediately (drag 8 handles to resize) |
+| **Double-click box / text** | Edit attached box label or inline standalone text |
+| **`R`** (or Shapes `⌄` button) | Insert a centered box (Sharp or Rounded) |
+| **`T`** / **`⌘T`** (or `[ A ]` button) | Insert inline text (on the selected box or standalone) |
+| **Style icons (`≡`, Border, Fill, `Aa`)** | Popovers for border thickness, colors, fill/backdrop, font size & box label |
 | **`⌫` / `Delete`** | Delete selected box or text |
-| **`Esc`** | Cancel inline text / deselect (or close editor if none selected) |
+| **`Esc`** | Close popover / cancel inline text / deselect (or close editor) |
 | **`⌘Z` / `⌘⇧Z`** | Undo / Redo (unified across boxes & text) |
 | **`⌘C`** | Copy annotated screenshot to clipboard & history, free memory, and close editor |
 | **`⌘S`** | Save annotated screenshot as full-resolution PNG or JPEG |

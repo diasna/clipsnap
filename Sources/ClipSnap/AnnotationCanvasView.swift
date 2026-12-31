@@ -135,7 +135,7 @@ struct AnnotationCanvasView: View {
                 }
             }
 
-            // 7. Inline editable TextField right on the canvas when editing a standalone text annotation
+            // 7. Inline editable TextField right on the canvas
             if let editingID = viewModel.editingTextID,
                let editingItem = viewModel.textAnnotations.first(where: { $0.id == editingID }) {
                 inlineTextEditor(for: editingItem, scale: scale, canvasSize: canvasSize)
@@ -152,11 +152,10 @@ struct AnnotationCanvasView: View {
         .contentShape(Rectangle())
         .onHover { hovering in
             interaction.isHoveringCanvas = hovering
-            updateCursor(hovering: hovering)
-        }
-        .onChange(of: viewModel.activeTool) { _, _ in
-            if interaction.isHoveringCanvas {
-                updateCursor(hovering: true)
+            if hovering {
+                NSCursor.crosshair.set()
+            } else {
+                NSCursor.arrow.set()
             }
         }
         .onChange(of: viewModel.inlineTextFocusRequestID) { _, _ in
@@ -173,18 +172,6 @@ struct AnnotationCanvasView: View {
                     handleDragEnded(value: value, scale: scale, imageSize: imageSize)
                 }
         )
-    }
-
-    private func updateCursor(hovering: Bool) {
-        if hovering {
-            switch viewModel.activeTool {
-            case .box:    NSCursor.crosshair.set()
-            case .text:   NSCursor.iBeam.set()
-            case .select: NSCursor.arrow.set()
-            }
-        } else {
-            NSCursor.arrow.set()
-        }
     }
 
     private func drawBox(_ box: BoxAnnotation, scale: CGFloat, in context: inout GraphicsContext) {
@@ -388,7 +375,7 @@ struct AnnotationCanvasView: View {
             .position(x: x, y: y)
     }
 
-    // MARK: - Hit Testing & Gestures
+    // MARK: - Direct Manipulation Hit Testing & Gestures (Zero Mode Tabs!)
 
     private func hitResizeHandle(viewPoint: CGPoint, scale: CGFloat) -> (UUID, ResizeHandle, CGRect)? {
         guard let selected = viewModel.selectedAnnotation else { return nil }
@@ -440,46 +427,42 @@ struct AnnotationCanvasView: View {
         let startImagePt = CGPoint(x: startViewPt.x / scale, y: startViewPt.y / scale)
         let currentImagePt = CGPoint(x: currentViewPt.x / scale, y: currentViewPt.y / scale)
 
-        // If currently editing inline text, clicking elsewhere commits on gesture end.
+        if viewModel.activePopover != nil {
+            viewModel.activePopover = nil
+        }
+
         if viewModel.editingTextID != nil {
             return
         }
 
         if case .idle = interaction.dragMode {
-            if viewModel.activeTool == .text {
-                // Text tool handles placement/editing on tap end (or dragging existing text).
-                if let hitTextItem = hitText(imagePoint: startImagePt, scale: scale) {
-                    viewModel.selectText(id: hitTextItem.id)
-                    viewModel.recordUndoCheckpoint()
-                    interaction.dragMode = .movingText(
-                        textID: hitTextItem.id,
-                        originalOrigin: hitTextItem.origin,
-                        startImagePoint: startImagePt
-                    )
-                }
-                return
-            }
-
+            // 1. Resize handles on selected box
             if let (boxID, handle, originalRect) = hitResizeHandle(viewPoint: startViewPt, scale: scale) {
                 viewModel.recordUndoCheckpoint()
                 interaction.dragMode = .resizingBox(boxID: boxID, handle: handle, originalRect: originalRect)
-            } else if viewModel.activeTool == .select {
-                if let hitTextItem = hitText(imagePoint: startImagePt, scale: scale) {
-                    viewModel.selectText(id: hitTextItem.id)
-                    viewModel.recordUndoCheckpoint()
-                    interaction.dragMode = .movingText(
-                        textID: hitTextItem.id,
-                        originalOrigin: hitTextItem.origin,
-                        startImagePoint: startImagePt
-                    )
-                } else if let hit = hitBox(imagePoint: startImagePt, scale: scale) {
-                    viewModel.selectBox(id: hit.id)
-                    viewModel.recordUndoCheckpoint()
-                    interaction.dragMode = .movingBox(boxID: hit.id, originalRect: hit.rect, startImagePoint: startImagePt)
-                } else {
-                    viewModel.deselectAll()
-                }
-            } else {
+            }
+            // 2. Existing standalone text (select & drag immediately)
+            else if let hitTextItem = hitText(imagePoint: startImagePt, scale: scale) {
+                viewModel.selectText(id: hitTextItem.id)
+                viewModel.recordUndoCheckpoint()
+                interaction.dragMode = .movingText(
+                    textID: hitTextItem.id,
+                    originalOrigin: hitTextItem.origin,
+                    startImagePoint: startImagePt
+                )
+            }
+            // 3. Existing box border (select & move immediately; hollow interior still draws a new box!)
+            else if let hitBoxItem = hitBox(imagePoint: startImagePt, scale: scale) {
+                viewModel.selectBox(id: hitBoxItem.id)
+                viewModel.recordUndoCheckpoint()
+                interaction.dragMode = .movingBox(
+                    boxID: hitBoxItem.id,
+                    originalRect: hitBoxItem.rect,
+                    startImagePoint: startImagePt
+                )
+            }
+            // 4. Empty space: draw a new red box directly!
+            else {
                 interaction.dragMode = .drawing(startImagePoint: startImagePt, currentImagePoint: currentImagePt)
             }
         }
@@ -523,19 +506,7 @@ struct AnnotationCanvasView: View {
             return
         }
 
-        // Text tool: click anywhere (standalone or on top of a box) to create or edit text.
-        if viewModel.activeTool == .text {
-            if dragDistance < 5 {
-                if let existing = hitText(imagePoint: startPt, scale: scale) {
-                    viewModel.beginEditingExistingText(id: existing.id)
-                } else {
-                    viewModel.beginNewText(at: startPt)
-                }
-            }
-            return
-        }
-
-        // Check double-click in Select or Box mode for quick editing of text or box label.
+        // Handle double-click to edit text inline or open box label editor; single-click on empty deselects.
         if dragDistance < 5 {
             let now = Date()
             if let hitTextItem = hitText(imagePoint: startPt, scale: scale) {

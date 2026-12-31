@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO="diasna/clipsnap"
-VERSION="${1:-v1.1.0}"
+VERSION="${1:-v1.2.0}"
 ASSET="ClipSnap-${VERSION}-macos-arm64.zip"
 URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
 TMP_DIR="$(mktemp -d)"

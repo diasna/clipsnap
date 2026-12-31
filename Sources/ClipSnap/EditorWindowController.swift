@@ -141,15 +141,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 case "w":
                     self.teardown(restorePreviousApp: true)
                     return nil
-                case "1":
-                    vm.activeTool = .box
-                    vm.applyColor(.red)
-                    return nil
-                case "2":
-                    vm.activeTool = .text
-                    return nil
-                case "3":
-                    vm.activeTool = .select
+                case "t":
+                    vm.insertNewTextSmart()
                     return nil
                 case "+", "=":
                     vm.zoomIn()
@@ -181,7 +174,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                     }
                 }
                 if event.keyCode == UInt16(kVK_Escape) {
-                    if vm.editingTextID != nil {
+                    if vm.activePopover != nil {
+                        vm.activePopover = nil
+                    } else if vm.editingTextID != nil {
                         vm.cancelInlineTextEditing()
                     } else if vm.hasSelection {
                         vm.deselectAll()
@@ -191,15 +186,11 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                     return nil
                 }
                 if chars == "r" {
-                    vm.activeTool = .box
+                    vm.insertCenteredBox()
                     return nil
                 }
                 if chars == "t" {
-                    vm.activeTool = .text
-                    return nil
-                }
-                if chars == "v" {
-                    vm.activeTool = .select
+                    vm.insertNewTextSmart()
                     return nil
                 }
             }
