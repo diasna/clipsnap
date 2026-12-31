@@ -1,0 +1,187 @@
+import AppKit
+import Carbon
+import ClipSnapCore
+import CoreGraphics
+import SwiftUI
+
+/// Lazily created Red Box Screenshot Editor window controller.
+/// Allocated ONLY while editing a screenshot and completely torn down on Copy (`⌘C`) or window close
+/// so zero screenshot bitmaps or SwiftUI hierarchies remain in RAM while idle.
+@MainActor
+final class EditorWindowController: NSObject, NSWindowDelegate {
+    private var window: NSWindow?
+    private var viewModel: EditorViewModel?
+    private var keyMonitor: Any?
+    private var previousApp: NSRunningApplication?
+
+    func open(
+        image: CGImage,
+        previousApp: NSRunningApplication?,
+        onCommitCopy: @escaping (Data, Int, Int) -> Bool
+    ) {
+        teardown(restorePreviousApp: false)
+        self.previousApp = previousApp
+
+        let vm = EditorViewModel(
+            image: image,
+            onCommitCopy: onCommitCopy,
+            onRequestCloseAfterCopy: { [weak self] in
+                self?.teardown(restorePreviousApp: true)
+            }
+        )
+        self.viewModel = vm
+
+        // Compute an ergonomic initial window size scaled to the screenshot & active screen.
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
+            ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let targetW = min(max(880, CGFloat(image.width) * 0.65 + 96), visible.width * 0.86)
+        let targetH = min(max(560, CGFloat(image.height) * 0.65 + 140), visible.height * 0.86)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: targetW, height: targetH),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "ClipSnap — Screenshot Editor"
+        window.minSize = NSSize(width: 820, height: 520)
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+
+        let hosting = NSHostingController(rootView: EditorContentView(viewModel: vm))
+        window.contentViewController = hosting
+
+        let originX = visible.midX - targetW / 2
+        let originY = visible.midY - targetH / 2
+        window.setFrameOrigin(NSPoint(x: originX.rounded(), y: originY.rounded()))
+
+        self.window = window
+        installKeyMonitor()
+
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func teardown(restorePreviousApp: Bool) {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+
+        viewModel?.releaseImageMemory()
+        viewModel = nil
+
+        if let existing = window {
+            existing.delegate = nil
+            existing.orderOut(nil)
+            existing.contentViewController = nil
+            window = nil
+        }
+
+        let targetApp = previousApp
+        previousApp = nil
+        if restorePreviousApp, let targetApp, !targetApp.isTerminated {
+            targetApp.activate(options: [])
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        teardown(restorePreviousApp: true)
+    }
+
+    // MARK: - Editor Keyboard Shortcuts
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  let window = self.window,
+                  window.isKeyWindow,
+                  let vm = self.viewModel else {
+                return event
+            }
+
+            if window.firstResponder is NSTextView {
+                return event
+            }
+
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+
+            // Cmd shortcuts
+            if flags == .command {
+                switch chars {
+                case "c":
+                    vm.copyToClipboardAndClose()
+                    return nil
+                case "s":
+                    vm.saveImagePanel()
+                    return nil
+                case "z":
+                    vm.undo()
+                    return nil
+                case "w":
+                    self.teardown(restorePreviousApp: true)
+                    return nil
+                case "1":
+                    vm.activeTool = .box
+                    vm.applyColor(.red)
+                    return nil
+                case "2":
+                    vm.activeTool = .select
+                    return nil
+                case "+", "=":
+                    vm.zoomIn()
+                    return nil
+                case "-":
+                    vm.zoomOut()
+                    return nil
+                case "0":
+                    vm.zoomActualSize()
+                    return nil
+                case "9":
+                    vm.zoomFit()
+                    return nil
+                default:
+                    break
+                }
+            }
+
+            if flags == [.command, .shift] && chars == "z" {
+                vm.redo()
+                return nil
+            }
+
+            if flags.isEmpty {
+                if event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete) {
+                    if vm.selectedAnnotationID != nil {
+                        vm.deleteSelectedBox()
+                        return nil
+                    }
+                }
+                if event.keyCode == UInt16(kVK_Escape) {
+                    if vm.selectedAnnotationID != nil {
+                        vm.selectBox(id: nil)
+                    } else {
+                        self.teardown(restorePreviousApp: true)
+                    }
+                    return nil
+                }
+                if chars == "r" {
+                    vm.activeTool = .box
+                    return nil
+                }
+                if chars == "v" {
+                    vm.activeTool = .select
+                    return nil
+                }
+            }
+
+            return event
+        }
+    }
+}
