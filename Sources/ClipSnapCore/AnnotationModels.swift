@@ -35,6 +35,11 @@ public struct AnnotationColor: Equatable, Hashable, Codable, Sendable {
         ("Black", .black)
     ]
 
+    /// Perceived luminance (0 = dark, 1 = light) for picking contrasting text/backdrop colors.
+    public var luminance: Double {
+        0.299 * red + 0.587 * green + 0.114 * blue
+    }
+
     public var cgColor: CGColor {
         CGColor(
             colorSpace: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
@@ -43,7 +48,7 @@ public struct AnnotationColor: Equatable, Hashable, Codable, Sendable {
     }
 }
 
-/// Rectangular box annotation in image-pixel coordinates (top-left origin).
+/// Rectangular box annotation in image-pixel coordinates (top-left origin), with optional attached label.
 public struct BoxAnnotation: Identifiable, Equatable, Hashable, Codable, Sendable {
     public var id: UUID
     public var rect: CGRect
@@ -51,6 +56,8 @@ public struct BoxAnnotation: Identifiable, Equatable, Hashable, Codable, Sendabl
     public var lineWidth: Double
     public var cornerRadius: Double
     public var fillOpacity: Double
+    /// Optional callout text attached directly to this box (moves and resizes with the box).
+    public var label: String
 
     public init(
         id: UUID = UUID(),
@@ -58,7 +65,8 @@ public struct BoxAnnotation: Identifiable, Equatable, Hashable, Codable, Sendabl
         strokeColor: AnnotationColor = .red,
         lineWidth: Double = 4.0,
         cornerRadius: Double = 0.0,
-        fillOpacity: Double = 0.0
+        fillOpacity: Double = 0.0,
+        label: String = ""
     ) {
         self.id = id
         self.rect = rect.standardized
@@ -66,6 +74,7 @@ public struct BoxAnnotation: Identifiable, Equatable, Hashable, Codable, Sendabl
         self.lineWidth = max(1.0, lineWidth)
         self.cornerRadius = max(0.0, cornerRadius)
         self.fillOpacity = min(max(0.0, fillOpacity), 0.6)
+        self.label = label
     }
 
     public static func normalizedRect(from start: CGPoint, to end: CGPoint, clampedTo bounds: CGSize? = nil) -> CGRect {
@@ -96,6 +105,62 @@ public struct BoxAnnotation: Identifiable, Equatable, Hashable, Codable, Sendabl
             return true
         }
         return !rect.insetBy(dx: innerInset, dy: innerInset).contains(point)
+    }
+}
+
+/// Standalone text annotation placed anywhere on the screenshot (on top of a box or standalone).
+public struct TextAnnotation: Identifiable, Equatable, Hashable, Codable, Sendable {
+    public var id: UUID
+    /// Top-left anchor point in image pixel coordinates.
+    public var origin: CGPoint
+    public var text: String
+    public var color: AnnotationColor
+    /// Font size in image pixels.
+    public var fontSize: Double
+    /// Renders a readable pill backdrop behind the text so it stays legible on any screenshot.
+    public var hasBackground: Bool
+
+    public init(
+        id: UUID = UUID(),
+        origin: CGPoint,
+        text: String,
+        color: AnnotationColor = .red,
+        fontSize: Double = 24.0,
+        hasBackground: Bool = true
+    ) {
+        self.id = id
+        self.origin = origin
+        self.text = text
+        self.color = color
+        self.fontSize = min(max(12.0, fontSize), 72.0)
+        self.hasBackground = hasBackground
+    }
+
+    /// Approximate bounding rectangle in image pixel coordinates for selection & hit testing.
+    public func boundingRect() -> CGRect {
+        let padX: CGFloat = hasBackground ? CGFloat(fontSize) * 0.45 : 4
+        let padY: CGFloat = hasBackground ? CGFloat(fontSize) * 0.24 : 3
+        let lines = text.isEmpty ? [" "] : text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let maxChars = max(1, lines.map(\.count).max() ?? 1)
+        let width = CGFloat(maxChars) * CGFloat(fontSize) * 0.62 + padX * 2
+        let lineHeight = CGFloat(fontSize) * 1.25
+        let height = CGFloat(lines.count) * lineHeight + padY * 2
+        return CGRect(x: origin.x, y: origin.y, width: max(36, width), height: max(24, height))
+    }
+
+    public func hitTest(point: CGPoint, tolerance: CGFloat = 8.0) -> Bool {
+        boundingRect().insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+    }
+}
+
+/// Combined undo/redo snapshot capturing both boxes and standalone text annotations.
+public struct AnnotationSnapshot: Equatable, Sendable {
+    public var boxes: [BoxAnnotation]
+    public var texts: [TextAnnotation]
+
+    public init(boxes: [BoxAnnotation] = [], texts: [TextAnnotation] = []) {
+        self.boxes = boxes
+        self.texts = texts
     }
 }
 
@@ -157,6 +222,7 @@ public enum ResizeHandle: CaseIterable, Sendable {
 
 public enum EditorTool: String, CaseIterable, Identifiable, Sendable {
     case box = "Box"
+    case text = "Text"
     case select = "Select"
 
     public var id: String { rawValue }

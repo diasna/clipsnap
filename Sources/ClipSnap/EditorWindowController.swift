@@ -110,6 +110,16 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             }
 
             if window.firstResponder is NSTextView {
+                // Allow Escape to cleanly exit inline text editing or the box label input.
+                if event.keyCode == UInt16(kVK_Escape) {
+                    if vm.editingTextID != nil {
+                        vm.cancelInlineTextEditing()
+                    } else {
+                        vm.commitBoxLabelEdit()
+                    }
+                    window.makeFirstResponder(nil)
+                    return nil
+                }
                 return event
             }
 
@@ -136,6 +146,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                     vm.applyColor(.red)
                     return nil
                 case "2":
+                    vm.activeTool = .text
+                    return nil
+                case "3":
                     vm.activeTool = .select
                     return nil
                 case "+", "=":
@@ -162,14 +175,16 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
 
             if flags.isEmpty {
                 if event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete) {
-                    if vm.selectedAnnotationID != nil {
-                        vm.deleteSelectedBox()
+                    if vm.hasSelection {
+                        vm.deleteSelected()
                         return nil
                     }
                 }
                 if event.keyCode == UInt16(kVK_Escape) {
-                    if vm.selectedAnnotationID != nil {
-                        vm.selectBox(id: nil)
+                    if vm.editingTextID != nil {
+                        vm.cancelInlineTextEditing()
+                    } else if vm.hasSelection {
+                        vm.deselectAll()
                     } else {
                         self.teardown(restorePreviousApp: true)
                     }
@@ -177,6 +192,10 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 }
                 if chars == "r" {
                     vm.activeTool = .box
+                    return nil
+                }
+                if chars == "t" {
+                    vm.activeTool = .text
                     return nil
                 }
                 if chars == "v" {

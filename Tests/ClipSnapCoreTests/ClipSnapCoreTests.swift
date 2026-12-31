@@ -198,3 +198,89 @@ func activePasteboardThreeDayExpiry() {
     let r4 = policy.evaluateActivePasteboard(changeCount: 11, hasContent: false, now: start.addingTimeInterval(500_000))
     #expect(!r4.shouldClear)
 }
+
+@Test("Renderer draws standalone text and box label badges at accurate top-left coordinates")
+func rendererDrawsStandaloneTextAndBoxLabel() throws {
+    let width = 320
+    let height = 240
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+
+    let baseCtx = try #require(CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo
+    ))
+    baseCtx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+    baseCtx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let baseImage = try #require(baseCtx.makeImage())
+
+    let labeledBox = BoxAnnotation(
+        rect: CGRect(x: 30, y: 60, width: 140, height: 80),
+        strokeColor: .red,
+        lineWidth: 4,
+        label: "Check here"
+    )
+    let standaloneText = TextAnnotation(
+        origin: CGPoint(x: 190, y: 30),
+        text: "Note",
+        color: .red,
+        fontSize: 22,
+        hasBackground: true
+    )
+
+    let rendered = try #require(AnnotationRenderer.render(
+        baseImage: baseImage,
+        annotations: [labeledBox],
+        texts: [standaloneText]
+    ))
+    let cfData = try #require(rendered.dataProvider?.data)
+    let bytes = try #require(CFDataGetBytePtr(cfData))
+
+    func hasRedPixel(in rect: CGRect) -> Bool {
+        for y in Int(rect.minY)..<min(height, Int(rect.maxY)) {
+            for x in Int(rect.minX)..<min(width, Int(rect.maxX)) {
+                let offset = y * rendered.bytesPerRow + x * 4
+                if bytes[offset] > 220 && bytes[offset + 1] < 90 && bytes[offset + 2] < 90 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    // Box label badge should appear just above the box (y ~ 25...58)
+    #expect(hasRedPixel(in: CGRect(x: 28, y: 20, width: 100, height: 40)))
+    // Standalone text pill should appear near (190, 30)
+    #expect(hasRedPixel(in: CGRect(x: 190, y: 30, width: 80, height: 40)))
+    // Bottom-right corner must remain untouched white (proving upright coordinates)
+    #expect(!hasRedPixel(in: CGRect(x: 240, y: 190, width: 60, height: 40)))
+}
+
+@Test("Unified history tracks undo and redo for combined box and text snapshots")
+func unifiedHistoryUndoRedoBoxesAndTexts() throws {
+    var history = AnnotationHistory()
+    let box = BoxAnnotation(rect: CGRect(x: 10, y: 10, width: 80, height: 60), label: "Step 1")
+    let text = TextAnnotation(origin: CGPoint(x: 120, y: 20), text: "Standalone")
+
+    var state = AnnotationSnapshot()
+    history.recordSnapshot(state)
+    state.boxes.append(box)
+
+    history.recordSnapshot(state)
+    state.texts.append(text)
+
+    let undo1 = history.undo(current: state)
+    state = try #require(undo1)
+    #expect(state.boxes == [box])
+    #expect(state.texts.isEmpty)
+
+    let redo1 = history.redo(current: state)
+    state = try #require(redo1)
+    #expect(state.boxes == [box])
+    #expect(state.texts == [text])
+}

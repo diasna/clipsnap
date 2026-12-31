@@ -4,13 +4,14 @@ import SwiftUI
 
 struct EditorContentView: View {
     @ObservedObject var viewModel: EditorViewModel
+    @FocusState private var isBoxLabelFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             primaryActionBar
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
-            boxStyleBar
+            contextualStyleBar
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
 
@@ -43,6 +44,11 @@ struct EditorContentView: View {
         .onChange(of: viewModel.strokeColor) { _, newColor in
             viewModel.customColor = newColor.swiftUIColor
         }
+        .onChange(of: viewModel.boxLabelFocusRequestID) { _, _ in
+            DispatchQueue.main.async {
+                isBoxLabelFocused = true
+            }
+        }
         .alert("ClipSnap Editor", isPresented: Binding(
             get: { viewModel.errorMessage != nil },
             set: { if !$0 { viewModel.errorMessage = nil } }
@@ -59,13 +65,14 @@ struct EditorContentView: View {
         HStack(spacing: 14) {
             Picker("Tool", selection: $viewModel.activeTool) {
                 Label("Red Box", systemImage: "rectangle").tag(EditorTool.box)
+                Label("Text", systemImage: "textformat").tag(EditorTool.text)
                 Label("Select", systemImage: "cursorarrow").tag(EditorTool.select)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 184)
+            .frame(width: 248)
             .fixedSize()
-            .help("Box (R) draws boxes · Select (V) moves & resizes boxes")
+            .help("Red Box (R) · Text (T) · Select/Move (V)")
 
             Divider().frame(height: 20)
 
@@ -88,14 +95,14 @@ struct EditorContentView: View {
                 .disabled(!viewModel.canRedo)
                 .help("Redo (⌘⇧Z)")
 
-                Button { viewModel.deleteSelectedBox() } label: {
-                    Label("Delete Box", systemImage: "trash")
+                Button { viewModel.deleteSelected() } label: {
+                    Label("Delete Selected", systemImage: "trash")
                         .labelStyle(.iconOnly)
                         .frame(width: 24)
                 }
                 .buttonStyle(.bordered)
-                .disabled(viewModel.selectedAnnotationID == nil)
-                .help("Delete selected box (⌫)")
+                .disabled(!viewModel.hasSelection)
+                .help("Delete selected box or text (⌫)")
             }
             .fixedSize()
 
@@ -134,10 +141,11 @@ struct EditorContentView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    // MARK: - Row 2: Dedicated Box Style Controls (Zero Overlap / Zero Wrapping)
+    // MARK: - Row 2: Contextual Style Bar (Box vs Text Controls — Zero Overlap / Zero Wrapping)
 
-    private var boxStyleBar: some View {
-        HStack(spacing: 18) {
+    private var contextualStyleBar: some View {
+        HStack(spacing: 16) {
+            // Shared Color Swatches + Custom ColorPicker
             HStack(spacing: 10) {
                 Text("Color")
                     .font(.system(size: 12, weight: .medium))
@@ -176,7 +184,7 @@ struct EditorContentView: View {
                 ColorPicker("Custom", selection: $viewModel.customColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
-                    .padding(.leading, 4)
+                    .padding(.leading, 2)
                     .help("Pick any custom color")
                     .onChange(of: viewModel.customColor) { _, newValue in
                         viewModel.applyColor(AnnotationColor(nsColor: NSColor(newValue)))
@@ -186,74 +194,16 @@ struct EditorContentView: View {
 
             Divider().frame(height: 18)
 
-            HStack(spacing: 8) {
-                Text("Thickness")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
-
-                Slider(
-                    value: Binding(
-                        get: { viewModel.lineWidth },
-                        set: { viewModel.applyLineWidth($0) }
-                    ),
-                    in: 2...16,
-                    step: 1,
-                    onEditingChanged: { editing in
-                        if editing {
-                            viewModel.sliderStartAnnotations = viewModel.annotations
-                        } else if let start = viewModel.sliderStartAnnotations {
-                            viewModel.commitLineWidthChange(previousAnnotations: start)
-                            viewModel.sliderStartAnnotations = nil
-                        }
-                    }
-                )
-                .frame(width: 112)
-                .help("Box border thickness")
-
-                Text(verbatim: "\(Int(viewModel.lineWidth)) px")
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .frame(width: 40, alignment: .trailing)
-                    .fixedSize()
+            if viewModel.isShowingTextStyleControls {
+                textStyleControls
+            } else {
+                boxStyleControls
             }
-            .fixedSize()
 
-            Divider().frame(height: 18)
+            Spacer(minLength: 10)
 
-            HStack(spacing: 8) {
-                Button {
-                    viewModel.toggleRoundedCorners()
-                } label: {
-                    Label("Rounded", systemImage: "rectangle.roundedtop")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(viewModel.roundedCorners ? .accentColor : nil)
-                .fixedSize()
-                .help("Toggle rounded box corners")
-
-                Button {
-                    viewModel.toggleTintFill()
-                } label: {
-                    Label("Fill Tint", systemImage: viewModel.tintFill ? "square.fill" : "square")
-                        .font(.system(size: 11.5, weight: .medium))
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .tint(viewModel.tintFill ? .red : nil)
-                .fixedSize()
-                .help("Toggle subtle translucent fill inside box")
-            }
-            .fixedSize()
-
-            Spacer(minLength: 12)
-
-            if !viewModel.annotations.isEmpty {
-                Button("Clear Boxes") {
+            if viewModel.totalAnnotationCount > 0 {
+                Button("Clear All") {
                     viewModel.clearAllAnnotations()
                 }
                 .buttonStyle(.link)
@@ -265,6 +215,168 @@ struct EditorContentView: View {
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+    }
+
+    @ViewBuilder
+    private var boxStyleControls: some View {
+        HStack(spacing: 8) {
+            Text("Thickness")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+
+            Slider(
+                value: Binding(
+                    get: { viewModel.lineWidth },
+                    set: { viewModel.applyLineWidth($0) }
+                ),
+                in: 2...16,
+                step: 1,
+                onEditingChanged: { editing in
+                    if editing {
+                        viewModel.sliderStartSnapshot = viewModel.currentSnapshot
+                    } else if let start = viewModel.sliderStartSnapshot {
+                        viewModel.commitSliderChange(previousSnapshot: start)
+                        viewModel.sliderStartSnapshot = nil
+                    }
+                }
+            )
+            .frame(width: 96)
+            .help("Box border thickness")
+
+            Text(verbatim: "\(Int(viewModel.lineWidth)) px")
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .frame(width: 38, alignment: .trailing)
+                .fixedSize()
+        }
+        .fixedSize()
+
+        Divider().frame(height: 18)
+
+        HStack(spacing: 8) {
+            Button {
+                viewModel.toggleRoundedCorners()
+            } label: {
+                Label("Rounded", systemImage: "rectangle.roundedtop")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(viewModel.roundedCorners ? .accentColor : nil)
+            .fixedSize()
+            .help("Toggle rounded box corners")
+
+            Button {
+                viewModel.toggleTintFill()
+            } label: {
+                Label("Fill Tint", systemImage: viewModel.tintFill ? "square.fill" : "square")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(viewModel.tintFill ? .red : nil)
+            .fixedSize()
+            .help("Toggle subtle translucent fill inside box")
+        }
+        .fixedSize()
+
+        // Inline Box Label input whenever a box is selected (attaches callout text directly onto the box!)
+        if let selectedBox = viewModel.selectedAnnotation {
+            Divider().frame(height: 18)
+
+            HStack(spacing: 6) {
+                Text("Label")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+
+                TextField(
+                    "Text on box…",
+                    text: Binding(
+                        get: { selectedBox.label },
+                        set: { viewModel.updateSelectedBoxLabel($0) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .frame(width: 150)
+                .focused($isBoxLabelFocused)
+                .onSubmit {
+                    viewModel.commitBoxLabelEdit()
+                    isBoxLabelFocused = false
+                }
+                .help("Attach text label directly onto the selected box (moves with the box)")
+            }
+            .fixedSize()
+        }
+    }
+
+    @ViewBuilder
+    private var textStyleControls: some View {
+        HStack(spacing: 8) {
+            Text("Font Size")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+
+            Slider(
+                value: Binding(
+                    get: { viewModel.textFontSize },
+                    set: { viewModel.applyTextFontSize($0) }
+                ),
+                in: 14...56,
+                step: 2,
+                onEditingChanged: { editing in
+                    if editing {
+                        viewModel.sliderStartSnapshot = viewModel.currentSnapshot
+                    } else if let start = viewModel.sliderStartSnapshot {
+                        viewModel.commitSliderChange(previousSnapshot: start)
+                        viewModel.sliderStartSnapshot = nil
+                    }
+                }
+            )
+            .frame(width: 112)
+            .help("Text font size")
+
+            Text(verbatim: "\(Int(viewModel.textFontSize)) px")
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+                .frame(width: 40, alignment: .trailing)
+                .fixedSize()
+        }
+        .fixedSize()
+
+        Divider().frame(height: 18)
+
+        Button {
+            viewModel.toggleTextBackground()
+        } label: {
+            Label("Backdrop", systemImage: viewModel.textHasBackground ? "text.badge.checkmark" : "textformat")
+                .font(.system(size: 11.5, weight: .medium))
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(viewModel.textHasBackground ? .red : nil)
+        .fixedSize()
+        .help("Toggle contrasting pill background behind text")
+
+        if let selectedText = viewModel.selectedTextAnnotation, viewModel.editingTextID == nil {
+            Button {
+                viewModel.beginEditingExistingText(id: selectedText.id)
+            } label: {
+                Label("Edit Text", systemImage: "pencil")
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .fixedSize()
+        }
     }
 
     // MARK: - Bottom Status Bar
@@ -282,7 +394,7 @@ struct EditorContentView: View {
                 .foregroundColor(.secondary.opacity(0.5))
                 .fixedSize()
 
-            Text(verbatim: viewModel.annotations.count == 1 ? "1 box" : "\(viewModel.annotations.count) boxes")
+            Text(verbatim: summaryCountText)
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
@@ -290,9 +402,7 @@ struct EditorContentView: View {
 
             Spacer(minLength: 12)
 
-            Text(viewModel.activeTool == .box
-                 ? "Drag anywhere on the image to draw a box · ⌘C to Copy & Close"
-                 : "Click a box to move or drag handles to resize · ⌘C to Copy & Close")
+            Text(contextualHint)
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
@@ -323,5 +433,25 @@ struct EditorContentView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var summaryCountText: String {
+        let boxes = viewModel.annotations.count
+        let texts = viewModel.textAnnotations.count
+        let boxPart = boxes == 1 ? "1 box" : "\(boxes) boxes"
+        if texts == 0 { return boxPart }
+        let textPart = texts == 1 ? "1 text" : "\(texts) texts"
+        return "\(boxPart), \(textPart)"
+    }
+
+    private var contextualHint: String {
+        switch viewModel.activeTool {
+        case .box:
+            return "Drag to draw a box · Double-click a box to label it · ⌘C to Copy & Close"
+        case .text:
+            return "Click anywhere (standalone or on a box) to type text · Return to confirm"
+        case .select:
+            return "Drag boxes or text to move · Double-click to edit text or box label · ⌘C to Copy & Close"
+        }
     }
 }

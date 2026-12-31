@@ -23,21 +23,32 @@ extension AnnotationColor {
 enum CanvasDragMode {
     case idle
     case drawing(startImagePoint: CGPoint, currentImagePoint: CGPoint)
-    case moving(boxID: UUID, originalRect: CGRect, startImagePoint: CGPoint)
-    case resizing(boxID: UUID, handle: ResizeHandle, originalRect: CGRect)
+    case movingBox(boxID: UUID, originalRect: CGRect, startImagePoint: CGPoint)
+    case resizingBox(boxID: UUID, handle: ResizeHandle, originalRect: CGRect)
+    case movingText(textID: UUID, originalOrigin: CGPoint, startImagePoint: CGPoint)
 }
 
 @MainActor
 final class CanvasInteractionState: ObservableObject {
     @Published var dragMode: CanvasDragMode = .idle
     var isHoveringCanvas: Bool = false
+    var lastTapTime: Date = .distantPast
+    var lastTappedID: UUID?
 }
 
 @MainActor
 final class EditorViewModel: ObservableObject {
     @Published private(set) var baseImage: CGImage?
     @Published var annotations: [BoxAnnotation] = []
+    @Published var textAnnotations: [TextAnnotation] = []
     @Published var selectedAnnotationID: UUID?
+    @Published var selectedTextID: UUID?
+
+    // Inline text editing on the canvas
+    @Published var editingTextID: UUID?
+    @Published var editingTextDraft: String = ""
+    @Published var inlineTextFocusRequestID: UUID = UUID()
+    @Published var boxLabelFocusRequestID: UUID = UUID()
 
     // Tool settings — defaults to vivid Red Box ready to draw immediately.
     @Published var activeTool: EditorTool = .box
@@ -45,6 +56,8 @@ final class EditorViewModel: ObservableObject {
     @Published var lineWidth: Double = 4.0
     @Published var roundedCorners: Bool = false
     @Published var tintFill: Bool = false
+    @Published var textFontSize: Double = 24.0
+    @Published var textHasBackground: Bool = true
 
     // Viewport state
     @Published var fitToWindow: Bool = true
@@ -53,7 +66,10 @@ final class EditorViewModel: ObservableObject {
     @Published var toastMessage: String?
     @Published var errorMessage: String?
 
-    var sliderStartAnnotations: [BoxAnnotation]?
+    var sliderStartSnapshot: AnnotationSnapshot?
+    private var editingOriginalText: String?
+    private var editingWasNewText: Bool = false
+    private var boxLabelStartSnapshot: AnnotationSnapshot?
 
     private var history = AnnotationHistory(maxDepth: 50)
     private var toastTask: Task<Void, Never>?
@@ -73,6 +89,12 @@ final class EditorViewModel: ObservableObject {
     var hasImage: Bool { baseImage != nil }
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
+    var hasSelection: Bool { selectedAnnotationID != nil || selectedTextID != nil }
+    var totalAnnotationCount: Int { annotations.count + textAnnotations.count }
+
+    var currentSnapshot: AnnotationSnapshot {
+        AnnotationSnapshot(boxes: annotations, texts: textAnnotations)
+    }
 
     var imagePixelSize: CGSize {
         guard let baseImage else { return .zero }
@@ -87,16 +109,29 @@ final class EditorViewModel: ObservableObject {
         return annotations.first(where: { $0.id == id })
     }
 
+    var selectedTextAnnotation: TextAnnotation? {
+        guard let id = selectedTextID else { return nil }
+        return textAnnotations.first(where: { $0.id == id })
+    }
+
+    var isShowingTextStyleControls: Bool {
+        activeTool == .text || selectedTextID != nil
+    }
+
     func releaseImageMemory() {
         baseImage = nil
         annotations = []
+        textAnnotations = []
         selectedAnnotationID = nil
+        selectedTextID = nil
+        editingTextID = nil
+        editingTextDraft = ""
         history.clear()
         toastTask?.cancel()
         toastTask = nil
     }
 
-    // MARK: - Annotation Mutations
+    // MARK: - Box Mutations
 
     func makeNewBox(rect: CGRect) -> BoxAnnotation {
         BoxAnnotation(
@@ -109,13 +144,15 @@ final class EditorViewModel: ObservableObject {
     }
 
     func addBox(_ box: BoxAnnotation) {
-        history.recordSnapshot(annotations)
+        commitInlineTextEditing()
+        history.recordSnapshot(currentSnapshot)
         annotations.append(box)
+        selectedTextID = nil
         selectedAnnotationID = box.id
     }
 
     func recordUndoCheckpoint() {
-        history.recordSnapshot(annotations)
+        history.recordSnapshot(currentSnapshot)
     }
 
     func updateBoxRect(id: UUID, rect: CGRect) {
@@ -123,7 +160,32 @@ final class EditorViewModel: ObservableObject {
         annotations[idx].rect = rect.standardized
     }
 
+    func beginEditingBoxLabel(id: UUID) {
+        selectBox(id: id)
+        boxLabelStartSnapshot = currentSnapshot
+        boxLabelFocusRequestID = UUID()
+    }
+
+    func updateSelectedBoxLabel(_ newLabel: String) {
+        guard let id = selectedAnnotationID,
+              let idx = annotations.firstIndex(where: { $0.id == id }) else { return }
+        if boxLabelStartSnapshot == nil {
+            boxLabelStartSnapshot = currentSnapshot
+        }
+        annotations[idx].label = newLabel
+    }
+
+    func commitBoxLabelEdit() {
+        if let start = boxLabelStartSnapshot, start != currentSnapshot {
+            history.recordSnapshot(start)
+        }
+        boxLabelStartSnapshot = nil
+    }
+
     func selectBox(id: UUID?) {
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+        selectedTextID = nil
         selectedAnnotationID = id
         if let box = selectedAnnotation {
             strokeColor = box.strokeColor
@@ -133,13 +195,143 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Text Mutations
+
+    func beginNewText(at imagePoint: CGPoint) {
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+
+        let bounds = imagePixelSize
+        let clampedOrigin = CGPoint(
+            x: max(4, min(imagePoint.x, max(4, bounds.width - 80))),
+            y: max(4, min(imagePoint.y, max(4, bounds.height - 32)))
+        )
+
+        let newText = TextAnnotation(
+            origin: clampedOrigin,
+            text: "",
+            color: strokeColor,
+            fontSize: textFontSize,
+            hasBackground: textHasBackground
+        )
+        textAnnotations.append(newText)
+        selectedAnnotationID = nil
+        selectedTextID = newText.id
+        editingTextID = newText.id
+        editingTextDraft = ""
+        editingOriginalText = nil
+        editingWasNewText = true
+        inlineTextFocusRequestID = UUID()
+    }
+
+    func beginEditingExistingText(id: UUID) {
+        if editingTextID == id { return }
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+
+        guard let existing = textAnnotations.first(where: { $0.id == id }) else { return }
+        selectText(id: id)
+        editingTextID = id
+        editingTextDraft = existing.text
+        editingOriginalText = existing.text
+        editingWasNewText = false
+        inlineTextFocusRequestID = UUID()
+    }
+
+    func commitInlineTextEditing() {
+        guard let id = editingTextID else { return }
+        let trimmed = editingTextDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        editingTextID = nil
+
+        guard let idx = textAnnotations.firstIndex(where: { $0.id == id }) else {
+            editingOriginalText = nil
+            editingWasNewText = false
+            return
+        }
+
+        if trimmed.isEmpty {
+            if !editingWasNewText {
+                var previous = textAnnotations
+                previous[idx].text = editingOriginalText ?? ""
+                history.recordSnapshot(AnnotationSnapshot(boxes: annotations, texts: previous))
+            }
+            textAnnotations.remove(at: idx)
+            if selectedTextID == id {
+                selectedTextID = nil
+            }
+        } else {
+            if editingWasNewText {
+                var previous = textAnnotations
+                previous.remove(at: idx)
+                history.recordSnapshot(AnnotationSnapshot(boxes: annotations, texts: previous))
+            } else if let original = editingOriginalText, original != editingTextDraft {
+                var previous = textAnnotations
+                previous[idx].text = original
+                history.recordSnapshot(AnnotationSnapshot(boxes: annotations, texts: previous))
+            }
+            textAnnotations[idx].text = editingTextDraft
+            selectedTextID = id
+        }
+
+        editingOriginalText = nil
+        editingWasNewText = false
+    }
+
+    func cancelInlineTextEditing() {
+        guard let id = editingTextID else { return }
+        editingTextID = nil
+        if let idx = textAnnotations.firstIndex(where: { $0.id == id }) {
+            if editingWasNewText {
+                textAnnotations.remove(at: idx)
+                if selectedTextID == id { selectedTextID = nil }
+            } else if let original = editingOriginalText {
+                textAnnotations[idx].text = original
+            }
+        }
+        editingOriginalText = nil
+        editingWasNewText = false
+    }
+
+    func selectText(id: UUID?) {
+        if editingTextID != nil && editingTextID != id {
+            commitInlineTextEditing()
+        }
+        commitBoxLabelEdit()
+        selectedAnnotationID = nil
+        selectedTextID = id
+        if let item = selectedTextAnnotation {
+            strokeColor = item.color
+            textFontSize = item.fontSize
+            textHasBackground = item.hasBackground
+        }
+    }
+
+    func updateTextOrigin(id: UUID, origin: CGPoint) {
+        guard let idx = textAnnotations.firstIndex(where: { $0.id == id }) else { return }
+        textAnnotations[idx].origin = origin
+    }
+
+    func deselectAll() {
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+        selectedAnnotationID = nil
+        selectedTextID = nil
+    }
+
+    // MARK: - Shared Style Controls
+
     func applyColor(_ color: AnnotationColor) {
         strokeColor = color
         if let id = selectedAnnotationID,
            let idx = annotations.firstIndex(where: { $0.id == id }),
            annotations[idx].strokeColor != color {
-            history.recordSnapshot(annotations)
+            history.recordSnapshot(currentSnapshot)
             annotations[idx].strokeColor = color
+        } else if let id = selectedTextID,
+                  let idx = textAnnotations.firstIndex(where: { $0.id == id }),
+                  textAnnotations[idx].color != color {
+            history.recordSnapshot(currentSnapshot)
+            textAnnotations[idx].color = color
         }
     }
 
@@ -153,9 +345,19 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    func commitLineWidthChange(previousAnnotations: [BoxAnnotation]) {
-        if previousAnnotations != annotations {
-            history.recordSnapshot(previousAnnotations)
+    func applyTextFontSize(_ size: Double) {
+        let clamped = min(max(12.0, size), 72.0)
+        textFontSize = clamped
+        if let id = selectedTextID,
+           let idx = textAnnotations.firstIndex(where: { $0.id == id }),
+           abs(textAnnotations[idx].fontSize - clamped) > 0.01 {
+            textAnnotations[idx].fontSize = clamped
+        }
+    }
+
+    func commitSliderChange(previousSnapshot: AnnotationSnapshot) {
+        if previousSnapshot != currentSnapshot {
+            history.recordSnapshot(previousSnapshot)
         }
     }
 
@@ -163,7 +365,7 @@ final class EditorViewModel: ObservableObject {
         roundedCorners.toggle()
         if let id = selectedAnnotationID,
            let idx = annotations.firstIndex(where: { $0.id == id }) {
-            history.recordSnapshot(annotations)
+            history.recordSnapshot(currentSnapshot)
             annotations[idx].cornerRadius = currentCornerRadius
         }
     }
@@ -172,40 +374,72 @@ final class EditorViewModel: ObservableObject {
         tintFill.toggle()
         if let id = selectedAnnotationID,
            let idx = annotations.firstIndex(where: { $0.id == id }) {
-            history.recordSnapshot(annotations)
+            history.recordSnapshot(currentSnapshot)
             annotations[idx].fillOpacity = currentFillOpacity
         }
     }
 
-    func deleteSelectedBox() {
-        guard let id = selectedAnnotationID,
-              let idx = annotations.firstIndex(where: { $0.id == id }) else { return }
-        history.recordSnapshot(annotations)
-        annotations.remove(at: idx)
-        selectedAnnotationID = nil
+    func toggleTextBackground() {
+        textHasBackground.toggle()
+        if let id = selectedTextID,
+           let idx = textAnnotations.firstIndex(where: { $0.id == id }) {
+            history.recordSnapshot(currentSnapshot)
+            textAnnotations[idx].hasBackground = textHasBackground
+        }
+    }
+
+    func deleteSelected() {
+        commitInlineTextEditing()
+        if let id = selectedAnnotationID,
+           let idx = annotations.firstIndex(where: { $0.id == id }) {
+            history.recordSnapshot(currentSnapshot)
+            annotations.remove(at: idx)
+            selectedAnnotationID = nil
+        } else if let id = selectedTextID,
+                  let idx = textAnnotations.firstIndex(where: { $0.id == id }) {
+            history.recordSnapshot(currentSnapshot)
+            textAnnotations.remove(at: idx)
+            selectedTextID = nil
+        }
     }
 
     func clearAllAnnotations() {
-        guard !annotations.isEmpty else { return }
-        history.recordSnapshot(annotations)
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+        guard totalAnnotationCount > 0 else { return }
+        history.recordSnapshot(currentSnapshot)
         annotations.removeAll()
+        textAnnotations.removeAll()
         selectedAnnotationID = nil
-        showToast("Cleared all boxes")
+        selectedTextID = nil
+        showToast("Cleared all annotations")
     }
 
     func undo() {
-        guard let previous = history.undo(current: annotations) else { return }
-        annotations = previous
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+        guard let previous = history.undo(current: currentSnapshot) else { return }
+        annotations = previous.boxes
+        textAnnotations = previous.texts
         if let sel = selectedAnnotationID, !annotations.contains(where: { $0.id == sel }) {
             selectedAnnotationID = nil
+        }
+        if let selT = selectedTextID, !textAnnotations.contains(where: { $0.id == selT }) {
+            selectedTextID = nil
         }
     }
 
     func redo() {
-        guard let next = history.redo(current: annotations) else { return }
-        annotations = next
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+        guard let next = history.redo(current: currentSnapshot) else { return }
+        annotations = next.boxes
+        textAnnotations = next.texts
         if let sel = selectedAnnotationID, !annotations.contains(where: { $0.id == sel }) {
             selectedAnnotationID = nil
+        }
+        if let selT = selectedTextID, !textAnnotations.contains(where: { $0.id == selT }) {
+            selectedTextID = nil
         }
     }
 
@@ -233,9 +467,16 @@ final class EditorViewModel: ObservableObject {
     // MARK: - Export
 
     func copyToClipboardAndClose() {
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
+
         let copied = autoreleasepool { () -> Bool in
             guard let baseImage,
-                  let rendered = AnnotationRenderer.render(baseImage: baseImage, annotations: annotations),
+                  let rendered = AnnotationRenderer.render(
+                      baseImage: baseImage,
+                      annotations: annotations,
+                      texts: textAnnotations
+                  ),
                   let pngData = AnnotationRenderer.pngData(from: rendered) else {
                 return false
             }
@@ -251,6 +492,8 @@ final class EditorViewModel: ObservableObject {
     }
 
     func saveImagePanel() {
+        commitInlineTextEditing()
+        commitBoxLabelEdit()
         guard baseImage != nil else { return }
 
         let panel = NSSavePanel()
@@ -267,7 +510,11 @@ final class EditorViewModel: ObservableObject {
             var saveError: String?
             autoreleasepool {
                 guard let baseImage,
-                      let rendered = AnnotationRenderer.render(baseImage: baseImage, annotations: annotations) else {
+                      let rendered = AnnotationRenderer.render(
+                          baseImage: baseImage,
+                          annotations: annotations,
+                          texts: textAnnotations
+                      ) else {
                     saveError = "Failed to render annotated image."
                     return
                 }

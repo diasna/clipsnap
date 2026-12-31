@@ -9,7 +9,7 @@
 
 1. **Windows-style Clipboard History (`⌃⇧V`)** — instant searchable history for text, links, files, and images with pinning and optional auto-paste.
 2. **Native macOS Screenshot Notification (`⌘⌃⇧4`)** — built-in macOS Notification Center banner with a preview thumbnail whenever you take a clipboard screenshot. Click to annotate, or leave it alone to paste straight away with `⌘V`.
-3. **Crisp Red-Box Screenshot Editor** — draw red boxes (`#FF3B30` by default), resize/move with 8 handles, tweak stroke/colors/corners/fill, undo/redo, save PNG/JPEG, or press `⌘C` to copy & immediately return focus to your previous app.
+3. **Crisp Red-Box & Text Screenshot Editor** — draw red boxes (`#FF3B30` by default), attach callout labels directly onto boxes, or place standalone text anywhere (`T`), resize/move with 8 handles, tweak stroke/font size/colors/backdrop/corners/fill, undo/redo, save PNG/JPEG, or press `⌘C` to copy & immediately return focus to your previous app.
 4. **Automatic 3-Day Cleanup** — automatically removes unpinned history items (and their disk images) older than 3 days, and clears unchanged active system clipboard items older than 3 days.
 
 No Electron, no background bloat, no Screen Recording permission required.
@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/diasna/clipsnap/main/scripts/instal
 ```
 
 ### Option 3: Download `.app` from GitHub Releases
-1. Download `ClipSnap-v1.0.0-macos-arm64.zip` from the [Releases](https://github.com/diasna/clipsnap/releases/latest) page.
+1. Download `ClipSnap-v1.1.0-macos-arm64.zip` from the [Releases](https://github.com/diasna/clipsnap/releases/latest) page.
 2. Unzip and move **`ClipSnap.app`** to `/Applications`.
 3. Because ClipSnap is ad-hoc signed (not notarized with a paid Apple Developer ID), remove the macOS download quarantine attribute once before opening:
    ```bash
@@ -94,11 +94,12 @@ open -a ClipSnap
 ### Inside Red-Box Screenshot Editor
 | Shortcut | Action |
 |---|---|
-| **`R`** (or `⌘1`) | Red Box tool (default) |
-| **`V`** (or `⌘2`) | Select / Move / Resize tool |
-| **`⌫` / `Delete`** | Delete selected box |
-| **`Esc`** | Deselect box (or close editor if none selected) |
-| **`⌘Z` / `⌘⇧Z`** | Undo / Redo |
+| **`R`** (or `⌘1`) | Red Box tool (default) — double-click a box to attach a label directly onto it |
+| **`T`** (or `⌘2`) | Text tool — click anywhere (standalone or on a box) to type inline text |
+| **`V`** (or `⌘3`) | Select / Move / Resize tool — drag boxes or text, double-click to edit |
+| **`⌫` / `Delete`** | Delete selected box or text |
+| **`Esc`** | Cancel inline text / deselect (or close editor if none selected) |
+| **`⌘Z` / `⌘⇧Z`** | Undo / Redo (unified across boxes & text) |
 | **`⌘C`** | Copy annotated screenshot to clipboard & history, free memory, and close editor |
 | **`⌘S`** | Save annotated screenshot as full-resolution PNG or JPEG |
 | **`⌘+` / `⌘-` / `⌘0` / `⌘9`** | Zoom In / Zoom Out / 100% / Fit |
