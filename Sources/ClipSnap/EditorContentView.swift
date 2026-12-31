@@ -8,8 +8,10 @@ struct EditorContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             primaryActionBar
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
             boxStyleBar
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
 
             ZStack(alignment: .bottom) {
@@ -29,12 +31,15 @@ struct EditorContentView: View {
                         .padding(.bottom, 18)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .animation(.easeInOut(duration: 0.2), value: viewModel.toastMessage)
 
             Divider()
             bottomStatusBar
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(minWidth: 960, maxWidth: .infinity, minHeight: 640, maxHeight: .infinity)
         .onChange(of: viewModel.strokeColor) { _, newColor in
             viewModel.customColor = newColor.swiftUIColor
         }
@@ -58,7 +63,8 @@ struct EditorContentView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 176)
+            .frame(width: 184)
+            .fixedSize()
             .help("Box (R) draws boxes · Select (V) moves & resizes boxes")
 
             Divider().frame(height: 20)
@@ -67,7 +73,7 @@ struct EditorContentView: View {
                 Button { viewModel.undo() } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
                         .labelStyle(.iconOnly)
-                        .frame(width: 22)
+                        .frame(width: 24)
                 }
                 .buttonStyle(.bordered)
                 .disabled(!viewModel.canUndo)
@@ -76,7 +82,7 @@ struct EditorContentView: View {
                 Button { viewModel.redo() } label: {
                     Label("Redo", systemImage: "arrow.uturn.forward")
                         .labelStyle(.iconOnly)
-                        .frame(width: 22)
+                        .frame(width: 24)
                 }
                 .buttonStyle(.bordered)
                 .disabled(!viewModel.canRedo)
@@ -85,12 +91,13 @@ struct EditorContentView: View {
                 Button { viewModel.deleteSelectedBox() } label: {
                     Label("Delete Box", systemImage: "trash")
                         .labelStyle(.iconOnly)
-                        .frame(width: 22)
+                        .frame(width: 24)
                 }
                 .buttonStyle(.bordered)
                 .disabled(viewModel.selectedAnnotationID == nil)
                 .help("Delete selected box (⌫)")
             }
+            .fixedSize()
 
             Spacer(minLength: 16)
 
@@ -104,6 +111,7 @@ struct EditorContentView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.regular)
+                .fixedSize()
                 .help("Save annotated screenshot as PNG or JPEG (⌘S)")
 
                 Button {
@@ -116,23 +124,26 @@ struct EditorContentView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .controlSize(.regular)
+                .fixedSize()
                 .help("Copy annotated screenshot to clipboard & close editor (⌘C)")
             }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    // MARK: - Row 2: Dedicated Box Style Controls (Zero Overlap)
+    // MARK: - Row 2: Dedicated Box Style Controls (Zero Overlap / Zero Wrapping)
 
     private var boxStyleBar: some View {
         HStack(spacing: 18) {
-            // Color swatches + naturally sized macOS ColorPicker
             HStack(spacing: 10) {
                 Text("Color")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 HStack(spacing: 8) {
                     ForEach(AnnotationColor.presets.prefix(6), id: \.name) { preset in
@@ -160,6 +171,7 @@ struct EditorContentView: View {
                         .help(preset.name)
                     }
                 }
+                .fixedSize()
 
                 ColorPicker("Custom", selection: $viewModel.customColor, supportsOpacity: false)
                     .labelsHidden()
@@ -170,14 +182,16 @@ struct EditorContentView: View {
                         viewModel.applyColor(AnnotationColor(nsColor: NSColor(newValue)))
                     }
             }
+            .fixedSize()
 
             Divider().frame(height: 18)
 
-            // Border width slider
             HStack(spacing: 8) {
                 Text("Thickness")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Slider(
                     value: Binding(
@@ -195,18 +209,20 @@ struct EditorContentView: View {
                         }
                     }
                 )
-                .frame(width: 110)
+                .frame(width: 112)
                 .help("Box border thickness")
 
-                Text("\(Int(viewModel.lineWidth)) px")
+                Text(verbatim: "\(Int(viewModel.lineWidth)) px")
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundColor(.secondary)
-                    .frame(width: 38, alignment: .trailing)
+                    .lineLimit(1)
+                    .frame(width: 40, alignment: .trailing)
+                    .fixedSize()
             }
+            .fixedSize()
 
             Divider().frame(height: 18)
 
-            // Clear labeled toggles
             HStack(spacing: 8) {
                 Button {
                     viewModel.toggleRoundedCorners()
@@ -217,6 +233,7 @@ struct EditorContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .tint(viewModel.roundedCorners ? .accentColor : nil)
+                .fixedSize()
                 .help("Toggle rounded box corners")
 
                 Button {
@@ -228,8 +245,10 @@ struct EditorContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .tint(viewModel.tintFill ? .red : nil)
+                .fixedSize()
                 .help("Toggle subtle translucent fill inside box")
             }
+            .fixedSize()
 
             Spacer(minLength: 12)
 
@@ -239,10 +258,12 @@ struct EditorContentView: View {
                 }
                 .buttonStyle(.link)
                 .font(.system(size: 11.5))
+                .fixedSize()
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
     }
 
@@ -251,25 +272,33 @@ struct EditorContentView: View {
     private var bottomStatusBar: some View {
         HStack(spacing: 14) {
             let size = viewModel.imagePixelSize
-            Text("\(Int(size.width)) × \(Int(size.height)) px")
+            Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px")
                 .font(.system(size: 11.5, design: .monospaced))
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize()
 
-            Text("•").foregroundColor(.secondary.opacity(0.5))
+            Text("•")
+                .foregroundColor(.secondary.opacity(0.5))
+                .fixedSize()
 
-            Text(viewModel.annotations.count == 1 ? "1 box" : "\(viewModel.annotations.count) boxes")
+            Text(verbatim: viewModel.annotations.count == 1 ? "1 box" : "\(viewModel.annotations.count) boxes")
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .fixedSize()
 
-            Spacer()
+            Spacer(minLength: 12)
 
             Text(viewModel.activeTool == .box
                  ? "Drag anywhere on the image to draw a box · ⌘C to Copy & Close"
                  : "Click a box to move or drag handles to resize · ⌘C to Copy & Close")
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
 
-            Spacer()
+            Spacer(minLength: 12)
 
             HStack(spacing: 6) {
                 Button { viewModel.zoomOut() } label: { Image(systemName: "minus.magnifyingglass") }
@@ -288,9 +317,11 @@ struct EditorContentView: View {
                     .buttonStyle(.borderless)
                     .help("Zoom In (⌘+)")
             }
+            .fixedSize()
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 7)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }

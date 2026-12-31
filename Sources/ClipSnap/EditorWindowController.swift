@@ -50,10 +50,14 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
 
         let hosting = NSHostingController(rootView: EditorContentView(viewModel: vm))
+        // Prevent NSHostingController from overriding our NSWindow content size with SwiftUI's intrinsic scroll size.
+        hosting.sizingOptions = []
         window.contentViewController = hosting
+        window.setContentSize(NSSize(width: targetW.rounded(), height: targetH.rounded()))
 
-        let originX = visible.midX - targetW / 2
-        let originY = visible.midY - targetH / 2
+        let frameSize = window.frame.size
+        let originX = visible.midX - frameSize.width / 2
+        let originY = visible.midY - frameSize.height / 2
         window.setFrameOrigin(NSPoint(x: originX.rounded(), y: originY.rounded()))
 
         self.window = window

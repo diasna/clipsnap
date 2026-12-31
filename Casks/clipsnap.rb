@@ -1,6 +1,6 @@
 cask "clipsnap" do
   version "1.0.0"
-  sha256 "ce16b963eae2d31f0a48d97332cc7e9dbfb4bb8015bde69454a1b41c02227cce"
+  sha256 "d1f5da4558c012f2f8aa9adc1483602c910bdad7bce1a7d0aee04dd33c7f7010"
 
   url "https://github.com/diasna/clipsnap/releases/download/v#{version}/ClipSnap-v#{version}-macos-arm64.zip"
   name "ClipSnap"
