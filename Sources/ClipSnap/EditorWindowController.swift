@@ -31,12 +31,12 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         )
         self.viewModel = vm
 
-        // Compute an ergonomic initial window size scaled to the screenshot & active screen.
+        // Compute a spacious initial window size scaled comfortably to the screenshot & active screen.
         let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
             ?? NSScreen.main
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let targetW = min(max(880, CGFloat(image.width) * 0.65 + 96), visible.width * 0.86)
-        let targetH = min(max(560, CGFloat(image.height) * 0.65 + 140), visible.height * 0.86)
+        let targetW = min(max(1100, CGFloat(image.width) * 0.72 + 120), visible.width * 0.88)
+        let targetH = min(max(740, CGFloat(image.height) * 0.72 + 180), visible.height * 0.88)
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: targetW, height: targetH),
@@ -45,7 +45,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             defer: false
         )
         window.title = "ClipSnap — Screenshot Editor"
-        window.minSize = NSSize(width: 820, height: 520)
+        window.minSize = NSSize(width: 960, height: 640)
         window.isReleasedWhenClosed = false
         window.delegate = self
 

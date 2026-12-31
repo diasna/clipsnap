@@ -8,7 +8,7 @@
 **ClipSnap** is a tiny (~724 KB), memory-efficient native macOS menu bar app that combines:
 
 1. **Windows-style Clipboard History (`⌃⇧V`)** — instant searchable history for text, links, files, and images with pinning and optional auto-paste.
-2. **Windows Snipping Tool Screenshot Toast (`⌘⌃⇧4`)** — non-intrusive floating notification whenever you take a macOS clipboard screenshot. Click to annotate, or leave it alone to paste straight away with `⌘V`.
+2. **Native macOS Screenshot Notification (`⌘⌃⇧4`)** — built-in macOS Notification Center banner with a preview thumbnail whenever you take a clipboard screenshot. Click to annotate, or leave it alone to paste straight away with `⌘V`.
 3. **Crisp Red-Box Screenshot Editor** — draw red boxes (`#FF3B30` by default), resize/move with 8 handles, tweak stroke/colors/corners/fill, undo/redo, save PNG/JPEG, or press `⌘C` to copy & immediately return focus to your previous app.
 4. **Automatic 3-Day Cleanup** — automatically removes unpinned history items (and their disk images) older than 3 days, and clears unchanged active system clipboard items older than 3 days.
 
@@ -61,9 +61,9 @@ open -a ClipSnap
 
 ### 2. Screenshot Notification & Red-Box Editor (`⌘⌃⇧4`)
 - Press macOS's native **`⌘⌃⇧4`** (Capture Area to Clipboard) — or configure `⌘⇧4` → Options → Clipboard.
-- ClipSnap does **not** interrupt you or steal focus. Instead, a floating notification toast appears in the bottom-right corner with a preview thumbnail:
+- ClipSnap sends a native macOS Notification Center banner (respecting Focus / Do Not Disturb) with a preview thumbnail:
   - **Click the notification** → opens the Red-Box Editor with the full-resolution screenshot.
-  - **Leave it alone** → fades out after ~5.5 seconds (pauses on hover), drops the tiny thumbnail from RAM, and leaves your original screenshot untouched on the clipboard ready to paste (`⌘V`) and saved in your 3-day history.
+  - **Leave it alone** → dismisses naturally with macOS Notification Center while your original screenshot stays untouched on the clipboard ready to paste (`⌘V`) and saved in your 3-day history.
 - In the editor, drag to draw vivid red boxes, press **`⌘C`** to copy the annotated PNG, free image memory, close the editor, and immediately return focus to your previous app for instant `⌘V`.
 
 ### 3. Automatic 3-Day Retention
@@ -145,7 +145,7 @@ ClipSnap/
 │       ├── AutoPasteManager.swift
 │       ├── PopupState.swift
 │       ├── LaunchAtLoginManager.swift
-│       ├── ScreenshotToastController.swift
+│       ├── SystemNotificationManager.swift
 │       ├── EditorWindowController.swift
 │       ├── EditorViewModel.swift
 │       ├── EditorContentView.swift

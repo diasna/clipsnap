@@ -10,7 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popupState: PopupState!
     private var panel: FloatingPanel?
     private var hotKeyManager: HotKeyManager!
-    private var screenshotToast: ScreenshotToastController!
+    private var notificationManager: SystemNotificationManager!
     private var editorController: EditorWindowController!
     private var previousApp: NSRunningApplication?
     private var localKeyMonitor: Any?
@@ -36,14 +36,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         store = ClipboardStore()
         popupState = PopupState()
-        screenshotToast = ScreenshotToastController()
         editorController = EditorWindowController()
-
-        store.onScreenshotCaptured = { [weak self] item, thumbnail, changeCount in
-            self?.handleDetectedScreenshot(item: item, thumbnail: thumbnail, changeCount: changeCount)
+        notificationManager = SystemNotificationManager { [weak self] itemID in
+            self?.handleNotificationClicked(itemID: itemID)
         }
-        store.onClipboardMovedOn = { [weak self] currentChangeCount in
-            self?.screenshotToast.dismissIfStale(currentChangeCount: currentChangeCount)
+        notificationManager.configure()
+
+        store.onScreenshotCaptured = { [weak self] item, thumbnail, _ in
+            self?.notificationManager.showScreenshotNotification(itemID: item.id, thumbnail: thumbnail)
+        }
+        store.onClipboardMovedOn = { [weak self] _ in
+            self?.notificationManager.clearScreenshotNotification()
         }
 
         setupHotKey()
@@ -53,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         hotKeyManager?.unregister()
         store?.stopMonitoring()
-        screenshotToast?.dismiss(animated: false)
+        notificationManager?.clearScreenshotNotification()
         editorController?.teardown(restorePreviousApp: false)
         teardownPanel()
     }
@@ -65,14 +68,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Screenshot Notification & Lazy Editor
+    // MARK: - Native Notification & Lazy Editor
 
-    private func handleDetectedScreenshot(item: ClipboardItem, thumbnail: CGImage?, changeCount: Int) {
-        let appBeforeToast = captureFrontmostExternalApp()
-        screenshotToast.show(thumbnail: thumbnail, changeCount: changeCount) { [weak self] in
-            guard let self else { return }
-            let targetApp = self.captureFrontmostExternalApp() ?? appBeforeToast
-            self.openEditor(for: item, previousApp: targetApp)
+    private func handleNotificationClicked(itemID: UUID?) {
+        let targetApp = captureFrontmostExternalApp()
+        if let itemID, let item = store.items.first(where: { $0.id == itemID }) {
+            openEditor(for: item, previousApp: targetApp)
+        } else {
+            editCurrentClipboardImage(targetApp: targetApp)
         }
     }
 
@@ -82,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openEditor(with image: CGImage, previousApp: NSRunningApplication?) {
-        screenshotToast.dismiss(animated: false)
+        notificationManager.clearScreenshotNotification()
         teardownPanel()
         editorController.open(image: image, previousApp: previousApp) { [weak self] pngData, width, height in
             self?.store.commitAnnotatedScreenshot(pngData: pngData, width: width, height: height) ?? false
@@ -416,7 +419,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func editCurrentClipboardImageFromMenu() {
-        let targetApp = captureFrontmostExternalApp()
+        editCurrentClipboardImage(targetApp: captureFrontmostExternalApp())
+    }
+
+    private func editCurrentClipboardImage(targetApp: NSRunningApplication?) {
         let pb = NSPasteboard.general
         let loaded: CGImage? = autoreleasepool {
             if let png = pb.data(forType: .png) {
@@ -438,14 +444,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleScreenshotNotifications() {
         store.showScreenshotNotifications.toggle()
         if !store.showScreenshotNotifications {
-            screenshotToast.dismiss(animated: true)
+            notificationManager.clearScreenshotNotification()
         }
     }
 
     @objc private func togglePause() {
         store.isPaused.toggle()
         if store.isPaused {
-            screenshotToast.dismiss(animated: true)
+            notificationManager.clearScreenshotNotification()
         }
         updateStatusBarIcon()
     }
