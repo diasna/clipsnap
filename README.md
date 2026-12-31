@@ -112,7 +112,7 @@ open -a ClipSnap
 - **Lazy UI & immediate memory reclamation**: Neither the clipboard popup nor the screenshot editor window exists in memory when closed. When a screenshot notification toast is ignored, the full-resolution bitmap is **never even decoded** (only a 160px thumbnail is decoded for 5.5 seconds and freed on dismiss).
 - **Zero Screen Recording permission required**: Delegates screen capture to macOS's built-in `⌘⌃⇧4` instead of running its own capture process.
 - **Optional Accessibility permission**: Only needed if you want selecting an item in `⌃⇧V` to automatically press `⌘V` into your previous app; without it, ClipSnap copies the item cleanly to your clipboard.
-- **Autostart on Login**: Toggle **Launch at Login** from the menu bar menu (managed via `~/Library/LaunchAgents/com.local.ClipSnap.plist` with `KeepAlive = false`, so quitting with `⌘Q` never respawns it).
+- **Autostart on Login**: Toggle **Launch at Login** from the menu bar menu (managed via `~/Library/LaunchAgents/com.github.diasna.ClipSnap.plist` with `KeepAlive = false`, so quitting with `⌘Q` never respawns it).
 
 ---
 
@@ -176,7 +176,7 @@ Or manually:
 ```bash
 pkill -x ClipSnap 2>/dev/null || true
 rm -rf /Applications/ClipSnap.app \
-       ~/Library/LaunchAgents/com.local.ClipSnap.plist \
+       ~/Library/LaunchAgents/com.github.diasna.ClipSnap.plist \
        ~/Library/Application\ Support/ClipSnap
 ```
 

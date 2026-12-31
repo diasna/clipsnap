@@ -1,6 +1,6 @@
 cask "clipsnap" do
   version "1.0.0"
-  sha256 "cebe1698efd8bfe1067975bfc4571c772340badfc540923a412d9ff5bcfb8fbf"
+  sha256 "0ef29ddc4472b0e4eacd4ca0bf9f8c9d1f9de437264254845dbd995a9e7748cc"
 
   url "https://github.com/diasna/clipsnap/releases/download/v#{version}/ClipSnap-v#{version}-macos-arm64.zip"
   name "ClipSnap"
@@ -12,12 +12,12 @@ cask "clipsnap" do
 
   app "ClipSnap.app"
 
-  uninstall quit: "com.local.ClipSnap"
+  uninstall quit: "com.github.diasna.ClipSnap"
 
   zap trash: [
     "~/Library/Application Support/ClipSnap",
-    "~/Library/LaunchAgents/com.local.ClipSnap.plist",
-    "~/Library/Preferences/com.local.ClipSnap.plist",
+    "~/Library/LaunchAgents/com.github.diasna.ClipSnap.plist",
+    "~/Library/Preferences/com.github.diasna.ClipSnap.plist",
   ]
 
   caveats <<~EOS

@@ -56,7 +56,7 @@ final class ClipboardStore {
     private let storageDirectory: URL
     private let imagesDirectory: URL
     private let historyFileURL: URL
-    private let ioQueue = DispatchQueue(label: "com.local.ClipSnap.io", qos: .utility)
+    private let ioQueue = DispatchQueue(label: "com.github.diasna.ClipSnap.io", qos: .utility)
 
     /// Pasteboard types used by password managers & sensitive apps to mark concealed/transient copies.
     private static let ignoredPasteboardTypes: Set<NSPasteboard.PasteboardType> = [

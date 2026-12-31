@@ -1,9 +1,9 @@
 import Foundation
 
-/// Manages user-level LaunchAgent (`~/Library/LaunchAgents/com.local.ClipSnap.plist`)
+/// Manages user-level LaunchAgent (`~/Library/LaunchAgents/com.github.diasna.ClipSnap.plist`)
 /// so ClipSnap launches silently in the menu bar on login with zero respawn loop (`KeepAlive = false`).
 enum LaunchAtLoginManager {
-    static let label = "com.local.ClipSnap"
+    static let label = "com.github.diasna.ClipSnap"
     static let installedAppPath = "/Applications/ClipSnap.app"
 
     static var launchAgentsDirectory: URL {
